@@ -2788,6 +2788,7 @@ jobs:
               ("KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG", "Enable to spoof cmdline or bootconfig", ["KSU_SUSFS"]),
               ("KSU_SUSFS_OPEN_REDIRECT", "Enable to redirect opened paths", ["KSU_SUSFS"]),
               ("KSU_SUSFS_SUS_MAP", "Enable to hide suspicious maps", ["KSU_SUSFS"]),
+              ("KSU_SUSFS_PRIORITY_UID_FILTER", "Enable to filter by priority uid", ["KSU_SUSFS"]),
           ]
 
           def defined_symbols(value):
@@ -2842,6 +2843,22 @@ jobs:
               print(f"已补齐 {fs_makefile} 的 SUSFS 核心对象规则")
           else:
               print(f"{fs_makefile} 已接入 SUSFS 核心对象")
+
+          # SUSFS 上游会把某些 static 辅助函数的调用点整段放进 #ifdef，但定义留在外面。
+          # 一旦该 Kconfig 没开，这些函数就成了“定义但未使用”，在 GKI 的 CONFIG_WERROR=y
+          # 下会直接编译失败（6.6.118 + SUSFS v2.4.0 的 PRIORITY_UID_FILTER 就是这种情况）。
+          # 这里只给 susfs.o 豁免这一类告警，不影响其它文件，也不改变任何功能开关。
+          susfs_cflags = "CFLAGS_susfs.o += -Wno-unused-function"
+          current_makefile = fs_makefile.read_text()
+          if susfs_cflags not in current_makefile:
+              fs_makefile.write_text(
+                  current_makefile.rstrip()
+                  + "\n\n# ABK: keep SUSFS dead code from tripping WERROR when a feature is off.\n"
+                  + susfs_cflags + "\n"
+              )
+              print("已为 fs/susfs.o 添加 unused-function 编译豁免")
+          else:
+              print(f"{fs_makefile} 已包含 susfs.o 的编译豁免")
 
           provider_patterns = {
               "susfs_extra_works": r"(?m)^[ \t]*struct[ \t]+work_struct[ \t]+susfs_extra_works[ \t]*;",
@@ -4276,6 +4293,7 @@ jobs:
           CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
           CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
           CONFIG_KSU_SUSFS_SUS_MAP=y
+          CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y
           EOF
 
       - name: 配置内核名称
